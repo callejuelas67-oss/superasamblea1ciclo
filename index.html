@@ -2024,10 +2024,14 @@ function submitLenCustom(tab) {
     const t = get('len_in_1'), i = get('len_in_2') || '🌟';
     if (!t) return;
     localStorage.setItem('pri_len_custom_frases_dia', JSON.stringify([{ t, p: [{ i, w: t }] }]));
-  } else if (tab === 'vocabulario') {
-    const cat = get('len_in_3') || 'Escuela', w = get('len_in_1'), i = get('len_in_2') || '📦';
+} else if (tab === 'vocabulario') {
+    const selCat = get('len_in_3');
+    const newCat = get('len_in_cat_new');
+    const cat = (selCat === '__NEW__' ? newCat : selCat) || 'Escuela';
+    const w = get('len_in_1'), i = get('len_in_2') || '📦';
     if (!w) return;
     saveCustomLen('vocab', { cat, w, i });
+    state.vocabCat = cat;
   } else if (tab === 'silabas') {
     const p = get('len_in_1'), i = get('len_in_2') || '📝';
     if (!p) return;
@@ -2086,9 +2090,15 @@ function renderLenAddForm(tab) {
     fields = `<input id="len_in_1" class="btn" style="min-width:260px;text-align:left;" placeholder="Nueva frase del día (sustituye la anterior)" />
               <input id="len_in_2" class="btn" style="width:90px;text-align:center;" placeholder="Emoji 🌟" />`;
   } else if (tab === 'vocabulario') {
+    const customV = getCustomLen('vocab');
+    const allCats = [...new Set(Object.keys(LEN_VOCAB).concat(customV.map(x => x.cat).filter(Boolean)))];
     fields = `<input id="len_in_1" class="btn" placeholder="Palabra" />
               <input id="len_in_2" class="btn" style="width:90px;text-align:center;" placeholder="Emoji" />
-              <select id="len_in_3" class="btn"><option>Escuela</option><option>Animales</option><option>Comida</option><option>Casa</option><option>Cuerpo</option><option>Emociones</option></select>`;
+              <select id="len_in_3" class="btn" onchange="const el=document.getElementById('len_in_cat_new');if(el)el.style.display=this.value==='__NEW__'?'inline-block':'none';">
+                ${allCats.map(c => `<option value="${escHtml(c)}" ${state.vocabCat===c?'selected':''}>${escHtml(c)}</option>`).join('')}
+                <option value="__NEW__">➕ Nueva categoría...</option>
+              </select>
+              <input id="len_in_cat_new" class="btn" style="display:none;min-width:160px;" placeholder="Nombre de la categoría" />`;
   } else if (tab === 'silabas') {
     fields = `<input id="len_in_1" class="btn" style="min-width:220px;" placeholder="Separada por guiones (ej: ma-ri-po-sa)" />
               <input id="len_in_2" class="btn" style="width:90px;text-align:center;" placeholder="Emoji" />`;
@@ -2361,7 +2371,7 @@ const addBtn = active !== 'cuentos'
     </div>`;
   } else if (active === 'vocabulario') {
     const customV = getCustomLen('vocab');
-    const cats = Object.keys(LEN_VOCAB);
+    const cats = [...new Set(Object.keys(LEN_VOCAB).concat(customV.map(x => x.cat).filter(Boolean)))];
     const items = (LEN_VOCAB[state.vocabCat] || []).concat(customV.filter(x => x.cat === state.vocabCat));
     const stripHtml = state.vocabStrip.map((x, idx) =>
       `<button onclick="state.vocabStrip.splice(${idx},1);renderAssembly();" title="Pulsa para borrar" style="padding:8px 12px;border:2px solid var(--primary);border-radius:10px;background:var(--bg);cursor:pointer;"><span style="font-size:1.6em;">${x.i}</span><div style="font-size:0.8em;font-weight:700;">${escHtml(x.w)}</div></button>`
@@ -7826,27 +7836,40 @@ function math100Click(n) {
   if (state.math100Target) {
     if (n === state.math100Target) {
       playTone('aplauso'); speak('¡Muy bien! Encontraste el ' + n);
-      state.math100Found = [n]; state.math100Wrong = []; state.math100Target = 0;
+      state.math100Found = [n]; state.math100Wrong = []; state.math100Target = 0; state.math100Msg = '';
     } else {
       playTone('ooooh'); speak('No, ese es el ' + n + '. Busca el ' + state.math100Target);
-      state.math100Wrong = [n];
+      state.math100Wrong = [n]; state.math100Msg = '';
     }
     renderAssembly(); return;
   }
   if (state.math100Step > 1) {
-    if (n % state.math100Step === 0) {
-      if (!state.math100Found.includes(n)) state.math100Found.push(n);
+    const step = state.math100Step;
+    const expected = (state.math100Found.length + 1) * step;
+    if (state.math100Found.includes(n)) {
+      speak(String(n));
+      return;
+    }
+    if (n === expected) {
+      state.math100Found.push(n);
       state.math100Wrong = state.math100Wrong.filter(x => x !== n);
-      playTone('pop'); speak(String(n));
+      state.math100Msg = '';
+      playTone('pop');
+      speak(String(n));
+    } else if (n % step === 0 && n > expected) {
+      state.math100Msg = `⏳ El ${n} es de la serie, pero se validará más adelante. ¡Ahora toca el ${expected}!`;
+      playTone('ooooh');
+      speak('El ' + n + ' se validará más adelante. Ahora toca el ' + expected);
     } else {
       if (!state.math100Wrong.includes(n)) state.math100Wrong.push(n);
-      playTone('ooooh'); speak('El ' + n + ' no va de ' + state.math100Step + ' en ' + state.math100Step);
+      state.math100Msg = `❌ El ${n} no va de ${step} en ${step}. ¡Ahora toca el ${expected}!`;
+      playTone('ooooh');
+      speak('El ' + n + ' no va de ' + step + ' en ' + step);
     }
     renderAssembly(); return;
   }
   speak(String(n));
 }
-
 function genUniqueSortNums(silent) {
   const set = new Set();
   while (set.size < 5) set.add(1 + Math.floor(Math.random() * 30));
@@ -8179,8 +8202,9 @@ function renderPriMates() {
         <button class="btn" onclick="randomMath100Step()">🎲 Serie aleatoria</button>
         <button class="btn btn-ok" onclick="state.math100Step=1;state.math100Found=[];state.math100Wrong=[];state.math100Target=1+Math.floor(Math.random()*100);speak('Busca el número '+state.math100Target);renderAssembly();">🎯 Encuentra el número</button>
       </div>
-      ${state.math100Target ? `<div class="hint-box" style="text-align:center;margin-bottom:10px;">Busca el número: <strong>${state.math100Target}</strong></div>` : ''}
+     ${state.math100Target ? `<div class="hint-box" style="text-align:center;margin-bottom:10px;">Busca el número: <strong>${state.math100Target}</strong></div>` : ''}
       ${state.math100Step > 1 ? `<div class="hint-box" style="text-align:center;margin-bottom:10px;">Toca los números <strong>de ${state.math100Step} en ${state.math100Step}</strong> (${foundCount} / ${totalStep} encontrados)</div>` : ''}
+      ${state.math100Msg ? `<div class="hint-box" style="text-align:center;margin-bottom:10px;font-weight:700;background:#fef9c3;border:2px solid #eab308;">${escHtml(state.math100Msg)}</div>` : ''}
       <div style="display:grid;grid-template-columns:repeat(10,1fr);gap:4px;">${grid100}</div>
     </div>`;
 } else if (active === 'base10') {
